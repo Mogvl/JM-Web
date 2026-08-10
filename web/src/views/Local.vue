@@ -45,10 +45,8 @@
 <script setup>
 import { ref } from 'vue'
 import { FolderOpened } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
-const router = useRouter()
 const fileInput = ref(null)
 const localBooks = ref(JSON.parse(localStorage.getItem('localBooks') || '[]'))
 const localFavorites = ref(JSON.parse(localStorage.getItem('localFavorites') || '[]'))
@@ -95,7 +93,9 @@ const clearAll = () => {
 }
 
 const readLocal = (book) => {
-  router.push(`/read/local/${book.id}`)
+  // 当前尚未实现本地文件阅读器（ZIP/RAR 需要服务端解包支持）。
+  // 明确提示而非跳转到不存在的阅读路由造成白屏。
+  ElMessage.warning('本地阅读暂未开放，请先从“下载管理”或详情页下载后阅读')
 }
 </script>
 

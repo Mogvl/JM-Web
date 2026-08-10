@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,8 +27,12 @@ const (
 type Client struct {
 	baseURL    string
 	auth       string
-	httpClient *http.Client
 	ts         int64
+	httpClient *http.Client
+
+	// mu 保护共享的 auth / ts。auth 会被 SetAuth 热替换（登录/多用户），
+	// ts 用于解密时必须与发请求的时间戳一致，并发读写二者会导致串号与解密失败。
+	mu sync.RWMutex
 }
 
 func NewClient(baseURL, auth string) *Client {
@@ -45,18 +50,23 @@ func (c *Client) SetAuth(token string) {
 	if strings.HasPrefix(token, "Bearer ") {
 		token = token[7:]
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if token != "" && token != "guest" {
 		c.auth = "Bearer " + token
+	} else {
+		// 显式清空（登出/游客），避免沿用上一个用户的 token 造成串号
+		c.auth = ""
 	}
 }
 
-func (c *Client) getHeaders(method string) map[string]string {
-	now := time.Now().Unix()
-	c.ts = now
-	param := fmt.Sprintf("%d%s", now, appSecret)
+// getHeaders 基于传入的时间戳生成请求头，避免把 ts 写在共享字段上
+// 导致并发时一个请求用自己的时间戳去解另一个请求的数据。
+func (c *Client) getHeaders(method string, ts int64) map[string]string {
+	param := fmt.Sprintf("%d%s", ts, appSecret)
 	token := fmt.Sprintf("%x", md5.Sum([]byte(param)))
 	headers := map[string]string{
-		"tokenparam":      fmt.Sprintf("%d,%s", now, appVersion),
+		"tokenparam":      fmt.Sprintf("%d,%s", ts, appVersion),
 		"token":           token,
 		"accept-encoding": "gzip",
 		"version":         appVersion,
@@ -82,12 +92,12 @@ func (c *Client) readResponse(resp *http.Response) ([]byte, error) {
 	return io.ReadAll(reader)
 }
 
-func (c *Client) decryptData(data string) (string, error) {
+func (c *Client) decryptData(data string, ts int64) (string, error) {
 	dataB64, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return "", err
 	}
-	param := fmt.Sprintf("%d%s", c.ts, appDataSecret)
+	param := fmt.Sprintf("%d%s", ts, appDataSecret)
 	keyBytes := md5.Sum([]byte(param))
 	key := fmt.Sprintf("%x", keyBytes)
 	block, err := aes.NewCipher([]byte(key))
@@ -121,12 +131,20 @@ func (c *Client) doPostForm(path string, data url.Values) ([]byte, error) {
 }
 
 func (c *Client) executeRequest(req *http.Request, method string) ([]byte, error) {
-	headers := c.getHeaders(method)
+	// 固定本次请求的时间戳快照与 auth 快照：
+	// - 时间戳只供本次请求，之后解密也用同一个值
+	// - auth 快照隔离不同登录用户的并发请求，避免串号
+	ts := time.Now().Unix()
+	c.mu.RLock()
+	authSnapshot := c.auth
+	c.mu.RUnlock()
+
+	headers := c.getHeaders(method, ts)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if c.auth != "" {
-		req.Header.Set("Authorization", c.auth)
+	if authSnapshot != "" {
+		req.Header.Set("Authorization", authSnapshot)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -150,7 +168,7 @@ func (c *Client) executeRequest(req *http.Request, method string) ([]byte, error
 	if rawResp.Code == 200 && len(rawResp.Data) > 50 {
 		var dataStr string
 		if err := json.Unmarshal(rawResp.Data, &dataStr); err == nil && len(dataStr) > 50 {
-			decrypted, err := c.decryptData(dataStr)
+			decrypted, err := c.decryptData(dataStr, ts)
 			if err != nil {
 				fmt.Printf("DECRYPT FAIL: %v, data=%s...\n", err, dataStr[:60])
 				return body, nil
@@ -654,11 +672,15 @@ func toCommentItems(comments []CommentData) []CommentItem {
 
 func (c *Client) Login(username, password string) (*LoginUserData, error) {
 	// 登录请求不带之前的 auth token
+	c.mu.Lock()
 	savedAuth := c.auth
 	c.auth = ""
+	c.mu.Unlock()
 	body, err := c.doPostForm("/login", url.Values{"username": {username}, "password": {password}})
 	if err != nil {
+		c.mu.Lock()
 		c.auth = savedAuth
+		c.mu.Unlock()
 		return nil, err
 	}
 
@@ -681,7 +703,9 @@ func (c *Client) Login(username, password string) (*LoginUserData, error) {
 	if userData.JWTToken == "" {
 		return nil, fmt.Errorf("no token in response")
 	}
+	c.mu.Lock()
 	c.auth = "Bearer " + userData.JWTToken
+	c.mu.Unlock()
 	return &userData, nil
 }
 
@@ -723,6 +747,19 @@ func (c *Client) GetOnlineHistory(page int) (*SearchResult, error) {
 		return nil, err
 	}
 	return c.parseAnyList(body, page)
+}
+
+// DeleteWatchListItem 从远端历史移除指定漫画（watch_list 按漫画维度记录）。
+// 真实接口以 POST 表单提交 aid 触发删除；若站点未实现将返回错误由调用方降级处理。
+func (c *Client) DeleteWatchListItem(comicID string) error {
+	_, err := c.doPostForm("/watch_list/delete", url.Values{"aid": {comicID}})
+	return err
+}
+
+// ClearWatchList 清空远端历史
+func (c *Client) ClearWatchList() error {
+	_, err := c.doPostForm("/watch_list/clear", url.Values{})
+	return err
 }
 
 // ==================== Stubs ====================
@@ -800,7 +837,10 @@ func (c *Client) Register(username, email, password, passwordConfirm, gender str
 }
 
 func (c *Client) GetUserInfo() (*LoginUserData, error) {
-	if c.auth == "" {
+	c.mu.RLock()
+	loggedIn := c.auth != ""
+	c.mu.RUnlock()
+	if !loggedIn {
 		return nil, fmt.Errorf("not logged in")
 	}
 	// 用当前 auth token 取用户信息（/user/info 返回与登录一致的字段）

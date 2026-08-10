@@ -47,6 +47,10 @@ export const moveFavorite = (comic_id, folder_id) => api.post('/favorite/move', 
 export const getHistory = () => api.get('/history').then(r => r.data)
 export const deleteHistory = (id) => api.delete(`/history/${id}`)
 export const clearHistory = () => api.delete('/history')
+// 远程历史（独立数据源，稳定标识为 comic_id）
+export const getRemoteHistory = () => api.get('/remote-history').then(r => r.data)
+export const deleteRemoteHistory = (comicId) => api.delete(`/remote-history/${comicId}`)
+export const clearRemoteHistory = () => api.delete('/remote-history')
 
 // 下载
 export const createDownload = (comic_id, info = {}) => api.post('/download', { comic_id, ...info })

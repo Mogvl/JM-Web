@@ -140,6 +140,10 @@ func (db *DB) DeleteHistory(id int) error {
 	return db.Delete(&model.History{}, id).Error
 }
 
+func (db *DB) DeleteHistoryByComic(comicID string) error {
+	return db.Where("comic_id = ?", comicID).Delete(&model.History{}).Error
+}
+
 func (db *DB) ClearHistory() error {
 	return db.Where("1 = 1").Delete(&model.History{}).Error
 }

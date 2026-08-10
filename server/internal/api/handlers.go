@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/Mogvl/JM-Web/server/internal/model"
 	"github.com/gin-gonic/gin"
@@ -270,33 +271,36 @@ func (r *Router) MoveFavorite(c *gin.Context) {
 
 // ==================== 历史 ====================
 
+// GetHistory 本地阅读历史（SQLite 持久化）。用于“继续阅读”恢复进度，
+// 与远端 watch_list 是两个不同的数据源。
 func (r *Router) GetHistory(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-
-	online, err := r.client.GetOnlineHistory(page)
+	history, err := r.db.GetHistory()
 	if err != nil {
-		c.JSON(http.StatusOK, []interface{}{})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get history"})
 		return
 	}
 
-	result := make([]map[string]interface{}, len(online.Items))
-	for i, item := range online.Items {
+	result := make([]map[string]interface{}, len(history))
+	for i, item := range history {
+		comic := map[string]string{"id": item.ComicID, "title": "", "author": "", "cover_url": ""}
+		if item.Comic.ID != "" {
+			comic["title"] = item.Comic.Title
+			comic["author"] = item.Comic.Author
+			comic["cover_url"] = item.Comic.CoverURL
+		}
 		result[i] = map[string]interface{}{
-			"id":          i + 1,
-			"comic_id":    item.ID,
-			"chapter_id":  "",
-			"comic": map[string]string{
-				"id":        item.ID,
-				"title":     item.Title,
-				"author":    item.Author,
-				"cover_url": item.CoverURL,
-			},
-			"last_read_at": "",
+			"id":           item.ID,
+			"comic_id":     item.ComicID,
+			"chapter_id":   item.ChapterID,
+			"page":         item.Page,
+			"comic":        comic,
+			"last_read_at": item.LastReadAt.Format(time.RFC3339),
 		}
 	}
 	c.JSON(http.StatusOK, result)
 }
 
+// DeleteHistory 删除本地一条历史记录
 func (r *Router) DeleteHistory(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 
@@ -308,9 +312,58 @@ func (r *Router) DeleteHistory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Deleted"})
 }
 
+// ClearHistory 清空本地历史
 func (r *Router) ClearHistory(c *gin.Context) {
 	if err := r.db.ClearHistory(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to clear history"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Cleared"})
+}
+
+// GetRemoteHistory 最近阅读的漫画，来源为远端 watch_list
+// 原始站点的 watch_list 接口按“最近阅读的漫画”返回，稳定标识为 comic_id。
+func (r *Router) GetRemoteHistory(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+
+	online, err := r.client.GetOnlineHistory(page)
+	if err != nil {
+		c.JSON(http.StatusOK, []interface{}{})
+		return
+	}
+
+	result := make([]map[string]interface{}, len(online.Items))
+	for i, item := range online.Items {
+		result[i] = map[string]interface{}{
+			"idx":          i + 1, // 展示用序号，非删除标识
+			"comic_id":     item.ID,
+			"comic":        map[string]string{"id": item.ID, "title": item.Title, "author": item.Author, "cover_url": item.CoverURL},
+			"last_read_at": "",
+		}
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// DeleteRemoteHistory 删除远端历史中的单条记录（以 comic_id 为稳定标识）
+func (r *Router) DeleteRemoteHistory(c *gin.Context) {
+	comicID := c.Param("comicId")
+	if comicID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "comicId required"})
+		return
+	}
+	if err := r.client.DeleteWatchListItem(comicID); err != nil {
+		log.Errorf("Delete remote history failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete remote history"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Deleted"})
+}
+
+// ClearRemoteHistory 清空远端历史
+func (r *Router) ClearRemoteHistory(c *gin.Context) {
+	if err := r.client.ClearWatchList(); err != nil {
+		log.Errorf("Clear remote history failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to clear remote history"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Cleared"})
@@ -632,6 +685,9 @@ func (r *Router) Register(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Register success"})
 }
 
+// GetUserInfo 基于当前进程共享的 auth 取远端用户资料。
+// 注意：本服务只有一个 crawler 客户端，auth 会被最近一次成功登录覆盖，
+// 多用户并存时会取到别人资料（单用户假定，与 JMComic-qt 一致）。
 func (r *Router) GetUserInfo(c *gin.Context) {
 	info, err := r.client.GetUserInfo()
 	if err != nil {

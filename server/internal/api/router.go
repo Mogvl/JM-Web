@@ -86,6 +86,9 @@ func (r *Router) setupRoutes() {
 		api.GET("/history", r.GetHistory)
 		api.DELETE("/history/:id", r.DeleteHistory)
 		api.DELETE("/history", r.ClearHistory)
+		api.GET("/remote-history", r.GetRemoteHistory)
+		api.DELETE("/remote-history/:comicId", r.DeleteRemoteHistory)
+		api.DELETE("/remote-history", r.ClearRemoteHistory)
 
 		// 下载
 		api.POST("/download", r.CreateDownload)
