@@ -15,6 +15,8 @@ jobs:
       - working-directory: ./server
         run: |
           go mod download
+          go vet ./...
+          go test ./...
           go build -o /tmp/server-binary ./cmd/main.go
 
   build-web:

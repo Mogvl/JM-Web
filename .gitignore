@@ -11,3 +11,6 @@ server/main.exe
 server/*.webp
 server/[[]*
 server/main.exe~
+
+__pycache__/
+*.pyc

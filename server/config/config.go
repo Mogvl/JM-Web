@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strconv"
+)
 
 type Config struct {
 	Server   ServerConfig
@@ -18,7 +21,8 @@ type DatabaseConfig struct {
 }
 
 type DownloadConfig struct {
-	Dir string
+	Dir           string
+	MaxConcurrent int
 }
 
 type JMComicConfig struct {
@@ -35,7 +39,8 @@ func Load() *Config {
 			Path: getEnv("DB_PATH", "./data/jmcomic.db"),
 		},
 		Download: DownloadConfig{
-			Dir: getEnv("DOWNLOAD_DIR", "./data/downloads"),
+			Dir:           getEnv("DOWNLOAD_DIR", "./data/downloads"),
+			MaxConcurrent: getEnvInt("MAX_DOWNLOADS", 3),
 		},
 		JMComic: JMComicConfig{
 			BaseURL: getEnv("JM_BASE_URL", "https://www.cdnhjk.net"),
@@ -49,4 +54,16 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+func getEnvInt(key string, defaultValue int) int {
+	value, exists := os.LookupEnv(key)
+	if !exists {
+		return defaultValue
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n <= 0 {
+		return defaultValue
+	}
+	return n
 }

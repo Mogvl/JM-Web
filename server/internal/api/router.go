@@ -1,7 +1,9 @@
 package api
 
 import (
-	"strings"
+	"context"
+	"net/http"
+	"sync"
 
 	"github.com/Mogvl/JM-Web/server/config"
 	"github.com/Mogvl/JM-Web/server/internal/crawler"
@@ -14,30 +16,47 @@ type Router struct {
 	client *crawler.Client
 	db     *database.DB
 	config *config.Config
+
+	// 下载任务控制：记录每个任务的取消函数，并用信号量限制并发数
+	dlMu     sync.Mutex
+	dlCancel map[int]context.CancelFunc
+	dlSem    chan struct{}
 }
 
 func NewRouter(cfg *config.Config, db *database.DB) *Router {
 	client := crawler.NewClient(cfg.JMComic.BaseURL, cfg.JMComic.Auth)
 
+	maxDL := cfg.Download.MaxConcurrent
+	if maxDL <= 0 {
+		maxDL = 3
+	}
+
 	r := &Router{
-		client: client,
-		db:     db,
-		config: cfg,
+		client:   client,
+		db:       db,
+		config:   cfg,
+		dlCancel: make(map[int]context.CancelFunc),
+		dlSem:    make(chan struct{}, maxDL),
 	}
 
 	engine := gin.Default()
 
+	// 生产环境前端由 nginx 同源反代，无需跨域；仅放行本地开发端口。
+	allowedOrigins := map[string]bool{
+		"http://localhost:5000": true,
+		"http://127.0.0.1:5000": true,
+	}
 	engine.Use(func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
-			return
+		origin := c.GetHeader("Origin")
+		if allowedOrigins[origin] {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Vary", "Origin")
+			c.Header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+			c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		}
-		auth := c.GetHeader("Authorization")
-		if auth != "" && auth != "Bearer guest" && auth != "Bearer " && strings.HasPrefix(auth, "Bearer ") && len(auth) > 20 {
-			r.client.SetAuth(auth)
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
 		}
 		c.Next()
 	})
@@ -45,6 +64,17 @@ func NewRouter(cfg *config.Config, db *database.DB) *Router {
 	r.engine = engine
 	r.setupRoutes()
 	return r
+}
+
+// clientFor 根据当前请求的 Authorization 构造独立的 crawler 客户端副本，
+// 每个请求使用自己的 auth，避免全局共享 token 造成多用户串号/越权。
+// 请求未带 Authorization 时沿用默认配置（如 JM_AUTH）。
+func (r *Router) clientFor(c *gin.Context) *crawler.Client {
+	auth := c.GetHeader("Authorization")
+	if auth == "" {
+		return r.client
+	}
+	return r.client.WithAuth(auth)
 }
 
 func (r *Router) setupRoutes() {

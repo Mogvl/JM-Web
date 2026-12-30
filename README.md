@@ -1,6 +1,6 @@
 # JMComic Web
 
-基于 Go + Vue3 重构的 JMComic 漫画阅读 Web 端，完整复刻 [JMComic-qt](https://github.com/tonquer/JMComic-qt) 所有功能。
+基于 Go + Vue3 重构的 JMComic 漫画阅读 Web 端，参考 [JMComic-qt](https://github.com/tonquer/JMComic-qt) 的功能设计。部分高级功能目前仅为界面占位，详见下方标注。
 
 ## 功能
 
@@ -25,11 +25,11 @@
 - ⬇️ 下载管理 / 批量下载
 
 ### 工具
-- 📁 本地阅读
-- 🖥️ NAS 同步
-- ✨ Waifu2x 图片增强
-- 🔬 批量超分辨率
-- ⚙️ 设置
+- 📁 本地阅读（界面占位，ZIP/RAR 解包阅读尚未实现）
+- 🖥️ NAS 同步（界面占位，配置仅保存在浏览器本地）
+- ✨ Waifu2x 图片增强（界面占位，后端未接入）
+- 🔬 批量超分辨率（界面占位，后端未接入）
+- ⚙️ 设置（部分选项仅保存在浏览器本地，未生效）
 - ❓ 帮助
 
 ## 技术栈

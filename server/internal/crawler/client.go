@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -27,12 +26,7 @@ const (
 type Client struct {
 	baseURL    string
 	auth       string
-	ts         int64
 	httpClient *http.Client
-
-	// mu 保护共享的 auth / ts。auth 会被 SetAuth 热替换（登录/多用户），
-	// ts 用于解密时必须与发请求的时间戳一致，并发读写二者会导致串号与解密失败。
-	mu sync.RWMutex
 }
 
 func NewClient(baseURL, auth string) *Client {
@@ -45,19 +39,19 @@ func NewClient(baseURL, auth string) *Client {
 	}
 }
 
-func (c *Client) SetAuth(token string) {
-	// 去掉 Bearer 前缀，统一处理
+// WithAuth 返回携带指定 token 的浅拷贝客户端。
+// 每个请求使用独立的客户端副本，auth 不再被全局改写，避免多用户并发串号。
+func (c *Client) WithAuth(token string) *Client {
 	if strings.HasPrefix(token, "Bearer ") {
 		token = token[7:]
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	cp := *c
 	if token != "" && token != "guest" {
-		c.auth = "Bearer " + token
+		cp.auth = "Bearer " + token
 	} else {
-		// 显式清空（登出/游客），避免沿用上一个用户的 token 造成串号
-		c.auth = ""
+		cp.auth = ""
 	}
+	return &cp
 }
 
 // getHeaders 基于传入的时间戳生成请求头，避免把 ts 写在共享字段上
@@ -131,13 +125,10 @@ func (c *Client) doPostForm(path string, data url.Values) ([]byte, error) {
 }
 
 func (c *Client) executeRequest(req *http.Request, method string) ([]byte, error) {
-	// 固定本次请求的时间戳快照与 auth 快照：
-	// - 时间戳只供本次请求，之后解密也用同一个值
-	// - auth 快照隔离不同登录用户的并发请求，避免串号
+	// 固定本次请求的时间戳快照，解密时复用同一个值；
+	// auth 在客户端副本上是只读的，天然按请求隔离。
 	ts := time.Now().Unix()
-	c.mu.RLock()
 	authSnapshot := c.auth
-	c.mu.RUnlock()
 
 	headers := c.getHeaders(method, ts)
 	for k, v := range headers {
@@ -170,10 +161,8 @@ func (c *Client) executeRequest(req *http.Request, method string) ([]byte, error
 		if err := json.Unmarshal(rawResp.Data, &dataStr); err == nil && len(dataStr) > 50 {
 			decrypted, err := c.decryptData(dataStr, ts)
 			if err != nil {
-				fmt.Printf("DECRYPT FAIL: %v, data=%s...\n", err, dataStr[:60])
 				return body, nil
 			}
-			fmt.Printf("DECRYPT OK: %s...\n", decrypted[:min(100, len(decrypted))])
 			return []byte(fmt.Sprintf(`{"code":200,"data":%s,"errorMsg":""}`, decrypted)), nil
 		}
 	}
@@ -433,7 +422,7 @@ func (c *Client) GetCategories() ([]CategoryItem, []CategoryBlock, error) {
 	}
 
 	var dataObj struct {
-		Categories []CategoryData `json:"categories"`
+		Categories []CategoryData  `json:"categories"`
 		Blocks     []CategoryBlock `json:"blocks"`
 	}
 	if err := json.Unmarshal(resp.Data, &dataObj); err != nil {
@@ -552,26 +541,19 @@ func (c *Client) DownloadImage(imgURL, savePath string) error {
 }
 
 func (c *Client) GetComments(comicID string, page int) ([]CommentItem, error) {
-	body, err := c.get("/api/comic/"+comicID+"/comments", map[string]string{
-		"offset": fmt.Sprintf("%d", (page-1)*20), "limit": "20",
-	})
+	body, err := c.get("/forum", map[string]string{"mode": "undefined", "aid": comicID, "page": fmt.Sprintf("%d", page)})
 	if err != nil {
 		return nil, err
-	}
-	// 尝试直接从 /forum 获取
-	body2, err2 := c.get("/forum", map[string]string{"mode": "undefined", "aid": comicID, "page": fmt.Sprintf("%d", page)})
-	if err2 == nil {
-		body = body2
 	}
 
 	var resp struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal(body, &resp) != nil {
+	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, err
 	}
 	var comments []CommentData
-	if json.Unmarshal(resp.Data, &comments) != nil {
+	if err := json.Unmarshal(resp.Data, &comments); err != nil {
 		return nil, err
 	}
 	return toCommentItems(comments), nil
@@ -589,11 +571,11 @@ func (c *Client) GetMyComments(page int) ([]CommentItem, error) {
 	var resp struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal(body, &resp) != nil {
+	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, err
 	}
 	var comments []CommentData
-	if json.Unmarshal(resp.Data, &comments) != nil {
+	if err := json.Unmarshal(resp.Data, &comments); err != nil {
 		return nil, err
 	}
 	return toCommentItems(comments), nil
@@ -624,11 +606,11 @@ func (c *Client) GetAllComments(page int) ([]CommentItem, error) {
 	var resp struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal(body, &resp) != nil {
+	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, err
 	}
 	var comments []CommentData
-	if json.Unmarshal(resp.Data, &comments) != nil {
+	if err := json.Unmarshal(resp.Data, &comments); err != nil {
 		return nil, err
 	}
 	return toCommentItems(comments), nil
@@ -647,15 +629,15 @@ func (c *Client) GetCaptcha() (string, error) {
 			CodeKey string `json:"code_key"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &resp) != nil && len(resp.Data.CodeImg) == 0 {
-		// 可能直接是 base64 字符串
-		var s string
-		if json.Unmarshal(body, &s) == nil {
-			return s, nil
-		}
-		return "", fmt.Errorf("no captcha found")
+	if json.Unmarshal(body, &resp) == nil && resp.Data.CodeImg != "" {
+		return resp.Data.CodeImg, nil
 	}
-	return resp.Data.CodeImg, nil
+	// 可能直接是 base64 字符串
+	var s string
+	if json.Unmarshal(body, &s) == nil && s != "" {
+		return s, nil
+	}
+	return "", fmt.Errorf("no captcha found")
 }
 
 func toCommentItems(comments []CommentData) []CommentItem {
@@ -671,16 +653,9 @@ func toCommentItems(comments []CommentData) []CommentItem {
 }
 
 func (c *Client) Login(username, password string) (*LoginUserData, error) {
-	// 登录请求不带之前的 auth token
-	c.mu.Lock()
-	savedAuth := c.auth
-	c.auth = ""
-	c.mu.Unlock()
+	// 调用方应使用 WithAuth("") 得到无 auth 的客户端副本
 	body, err := c.doPostForm("/login", url.Values{"username": {username}, "password": {password}})
 	if err != nil {
-		c.mu.Lock()
-		c.auth = savedAuth
-		c.mu.Unlock()
 		return nil, err
 	}
 
@@ -703,9 +678,6 @@ func (c *Client) Login(username, password string) (*LoginUserData, error) {
 	if userData.JWTToken == "" {
 		return nil, fmt.Errorf("no token in response")
 	}
-	c.mu.Lock()
-	c.auth = "Bearer " + userData.JWTToken
-	c.mu.Unlock()
 	return &userData, nil
 }
 
@@ -721,10 +693,10 @@ func (c *Client) GetOnlineFavorites(page int) (*SearchResult, error) {
 	var favResp struct {
 		Code int `json:"code"`
 		Data struct {
-			Total      json.Number        `json:"total"`
-			Count      json.Number        `json:"count"`
-			List       []json.RawMessage   `json:"list"`
-			FolderList []FavoriteFolders   `json:"folder_list"`
+			Total      json.Number       `json:"total"`
+			Count      json.Number       `json:"count"`
+			List       []json.RawMessage `json:"list"`
+			FolderList []FavoriteFolders `json:"folder_list"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &favResp) == nil && favResp.Code == 200 {
@@ -782,10 +754,10 @@ func (c *Client) GetIndexInfo(page int) (map[string][]ComicItem, error) {
 	var items []struct {
 		Title   string `json:"title"`
 		Content []struct {
-			ID     json.Number    `json:"id"`
-			Name   string         `json:"name"`
+			ID     json.Number     `json:"id"`
+			Name   string          `json:"name"`
 			Author json.RawMessage `json:"author"`
-			Image  string         `json:"image"`
+			Image  string          `json:"image"`
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(resp.Data, &items); err != nil {
@@ -837,10 +809,7 @@ func (c *Client) Register(username, email, password, passwordConfirm, gender str
 }
 
 func (c *Client) GetUserInfo() (*LoginUserData, error) {
-	c.mu.RLock()
-	loggedIn := c.auth != ""
-	c.mu.RUnlock()
-	if !loggedIn {
+	if c.auth == "" {
 		return nil, fmt.Errorf("not logged in")
 	}
 	// 用当前 auth token 取用户信息（/user/info 返回与登录一致的字段）
@@ -864,7 +833,7 @@ func (c *Client) GetUserInfo() (*LoginUserData, error) {
 		var wrapper struct {
 			User LoginUserData `json:"user"`
 		}
-		if err2 := json.Unmarshal(body, &wrapper); err2 == nil && wrapper.User.Username != "" {
+		if err2 := json.Unmarshal(resp.Data, &wrapper); err2 == nil && wrapper.User.Username != "" {
 			return &wrapper.User, nil
 		}
 		return nil, fmt.Errorf("parse user info failed")
@@ -896,10 +865,10 @@ func (c *Client) GetOnlineFavoritesWithFolders(page int) (*SearchResult, []Favor
 	var favResp struct {
 		Code int `json:"code"`
 		Data struct {
-			Total      json.Number        `json:"total"`
-			Count      json.Number        `json:"count"`
-			List       []json.RawMessage   `json:"list"`
-			FolderList []FavoriteFolders   `json:"folder_list"`
+			Total      json.Number       `json:"total"`
+			Count      json.Number       `json:"count"`
+			List       []json.RawMessage `json:"list"`
+			FolderList []FavoriteFolders `json:"folder_list"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &favResp) == nil && favResp.Code == 200 {

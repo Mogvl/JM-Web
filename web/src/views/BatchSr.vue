@@ -81,14 +81,7 @@ const removeFile = (index) => { files.value.splice(index, 1) }
 
 const startProcess = async () => {
   if (files.value.length === 0) { ElMessage.warning('请先添加图片'); return }
-  processing.value = true
-  for (const file of files.value) {
-    file.status = 'processing'
-    await new Promise(r => setTimeout(r, 1000))
-    file.status = 'done'
-  }
-  processing.value = false
-  ElMessage.success('处理完成')
+  ElMessage.warning('批量超分后端尚未接入，暂未处理图片')
 }
 </script>
 

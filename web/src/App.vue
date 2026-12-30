@@ -85,7 +85,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Star, Clock, ChatDotRound, ChatLineSquare, HomeFilled, Search, Grid, Calendar, Download, FolderOpened, Setting, QuestionFilled, Connection, MagicStick, Upload, Folder, List, FullScreen, Menu, Close } from '@element-plus/icons-vue'
-import { sign, getUserInfo } from './api'
+import { sign, getUserInfo, logout } from './api'
 import { ElMessage } from 'element-plus'
 
 const router = useRouter()
@@ -129,7 +129,12 @@ const handleSign = async () => {
   try { await sign(); ElMessage.success('签到成功'); loadUserInfo() } catch (e) { ElMessage.error('签到失败') }
 }
 
-const handleLogout = () => { localStorage.clear(); router.push('/login') }
+const handleLogout = async () => {
+  try { await logout() } catch (e) {}
+  // 只清理登录态相关字段，保留本地收藏、搜索历史、NAS 配置等本地数据
+  ;['token', 'username', 'coins', 'level', 'level_name', 'avatar', 'favorites'].forEach(k => localStorage.removeItem(k))
+  router.push('/login')
+}
 
 // 路由变化时关闭侧边栏
 watch(() => route.path, () => { sidebarOpen.value = false })

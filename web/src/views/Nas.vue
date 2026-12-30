@@ -81,13 +81,11 @@ const onTypeChange = () => {
 }
 
 const test = (nas) => {
-  ElMessage.info(`测试连接 ${nas.address}...`)
-  // 浏览器无法直接测 SMB；仅作提示
-  setTimeout(() => ElMessage.success('连接测试已发起'), 600)
+  ElMessage.warning('NAS 连接测试尚未接入后端，当前仅保存配置')
 }
 
 const testCurrent = () => {
-  ElMessage.success(`将测试 ${form.value.address} 的连接`)
+  ElMessage.warning('NAS 连接测试尚未接入后端，当前仅保存配置')
 }
 
 const del = async (id) => {

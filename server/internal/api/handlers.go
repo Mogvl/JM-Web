@@ -24,7 +24,7 @@ func (r *Router) Search(c *gin.Context) {
 		return
 	}
 
-	result, err := r.client.Search(query, page, sort)
+	result, err := r.clientFor(c).Search(query, page, sort)
 	if err != nil {
 		log.Errorf("Search failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Search failed"})
@@ -37,7 +37,7 @@ func (r *Router) Search(c *gin.Context) {
 func (r *Router) GetComic(c *gin.Context) {
 	id := c.Param("id")
 
-	comic, err := r.client.GetComicDetail(id)
+	comic, err := r.clientFor(c).GetComicDetail(id)
 	if err != nil {
 		log.Errorf("Get comic failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get comic"})
@@ -50,7 +50,7 @@ func (r *Router) GetComic(c *gin.Context) {
 func (r *Router) GetChapters(c *gin.Context) {
 	comicID := c.Param("id")
 
-	chapters, err := r.client.GetChapters(comicID)
+	chapters, err := r.clientFor(c).GetChapters(comicID)
 	if err != nil {
 		log.Errorf("Get chapters failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get chapters"})
@@ -66,7 +66,7 @@ func (r *Router) GetComicChapter(c *gin.Context) {
 	chapterID := c.Param("chapterId")
 
 	// 校验漫画与章节属于同一作品
-	detail, err := r.client.GetComicDetail(comicID)
+	detail, err := r.clientFor(c).GetComicDetail(comicID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get comic"})
 		return
@@ -83,7 +83,7 @@ func (r *Router) GetComicChapter(c *gin.Context) {
 		return
 	}
 
-	images, _, err := r.client.GetChapterImages(chapterID)
+	images, _, err := r.clientFor(c).GetChapterImages(chapterID)
 	if err != nil {
 		log.Errorf("Get images failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get images"})
@@ -124,7 +124,7 @@ func (r *Router) SaveReadingProgress(c *gin.Context) {
 func (r *Router) GetChapterImages(c *gin.Context) {
 	chapterID := c.Param("id")
 
-	images, _, err := r.client.GetChapterImages(chapterID)
+	images, _, err := r.clientFor(c).GetChapterImages(chapterID)
 	if err != nil {
 		log.Errorf("Get images failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get images"})
@@ -135,7 +135,7 @@ func (r *Router) GetChapterImages(c *gin.Context) {
 }
 
 func (r *Router) GetCategories(c *gin.Context) {
-	categories, blocks, err := r.client.GetCategories()
+	categories, blocks, err := r.clientFor(c).GetCategories()
 	if err != nil {
 		log.Errorf("Get categories failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get categories"})
@@ -153,7 +153,7 @@ func (r *Router) GetCategoryFilter(c *gin.Context) {
 	sort := c.DefaultQuery("sort", "mr")
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 
-	result, err := r.client.GetCategoryFilter(category, sort, page)
+	result, err := r.clientFor(c).GetCategoryFilter(category, sort, page)
 	if err != nil {
 		log.Errorf("Get category filter failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -168,7 +168,7 @@ func (r *Router) GetCategoryFilter(c *gin.Context) {
 func (r *Router) GetFavorites(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 
-	online, folders, err := r.client.GetOnlineFavoritesWithFolders(page)
+	online, folders, err := r.clientFor(c).GetOnlineFavoritesWithFolders(page)
 	if err != nil {
 		log.Warnf("Get online favorites failed: %v", err)
 		c.JSON(http.StatusOK, []interface{}{})
@@ -205,7 +205,7 @@ func (r *Router) AddFavorite(c *gin.Context) {
 	}
 
 	// 调用 JMComic API 添加收藏
-	isFav, err := r.client.ToggleFavorite(req.ComicID)
+	isFav, err := r.clientFor(c).ToggleFavorite(req.ComicID)
 	if err != nil {
 		log.Warnf("Toggle favorite failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -220,7 +220,7 @@ func (r *Router) RemoveFavorite(c *gin.Context) {
 	comicID := c.Param("id")
 
 	// 调用 JMComic API 取消收藏
-	_, err := r.client.ToggleFavorite(comicID)
+	_, err := r.clientFor(c).ToggleFavorite(comicID)
 	if err != nil {
 		log.Warnf("Toggle favorite failed: %v", err)
 	}
@@ -237,7 +237,7 @@ func (r *Router) AddFavoriteFolder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "name required"})
 		return
 	}
-	if err := r.client.AddFavoriteFolder(req.Name); err != nil {
+	if err := r.clientFor(c).AddFavoriteFolder(req.Name); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
 	}
@@ -246,7 +246,7 @@ func (r *Router) AddFavoriteFolder(c *gin.Context) {
 
 func (r *Router) DelFavoriteFolder(c *gin.Context) {
 	fid := c.Param("fid")
-	if err := r.client.DelFavoriteFolder(fid); err != nil {
+	if err := r.clientFor(c).DelFavoriteFolder(fid); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
 	}
@@ -262,7 +262,7 @@ func (r *Router) MoveFavorite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "comic_id required"})
 		return
 	}
-	if err := r.client.MoveFavoriteToFolder(req.ComicID, req.FolderID); err != nil {
+	if err := r.clientFor(c).MoveFavoriteToFolder(req.ComicID, req.FolderID); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
 	}
@@ -326,7 +326,7 @@ func (r *Router) ClearHistory(c *gin.Context) {
 func (r *Router) GetRemoteHistory(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 
-	online, err := r.client.GetOnlineHistory(page)
+	online, err := r.clientFor(c).GetOnlineHistory(page)
 	if err != nil {
 		c.JSON(http.StatusOK, []interface{}{})
 		return
@@ -351,7 +351,7 @@ func (r *Router) DeleteRemoteHistory(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "comicId required"})
 		return
 	}
-	if err := r.client.DeleteWatchListItem(comicID); err != nil {
+	if err := r.clientFor(c).DeleteWatchListItem(comicID); err != nil {
 		log.Errorf("Delete remote history failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete remote history"})
 		return
@@ -361,7 +361,7 @@ func (r *Router) DeleteRemoteHistory(c *gin.Context) {
 
 // ClearRemoteHistory 清空远端历史
 func (r *Router) ClearRemoteHistory(c *gin.Context) {
-	if err := r.client.ClearWatchList(); err != nil {
+	if err := r.clientFor(c).ClearWatchList(); err != nil {
 		log.Errorf("Clear remote history failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to clear remote history"})
 		return
@@ -380,9 +380,20 @@ func (r *Router) CreateDownload(c *gin.Context) {
 		Format   string   `json:"format"`
 		Chapters []string `json:"chapters"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "comic_id required"})
+	if err := c.ShouldBindJSON(&req); err != nil || !validID(req.ComicID) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid comic_id"})
 		return
+	}
+	format, ok := normalizeFormat(req.Format)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid format"})
+		return
+	}
+	for _, ch := range req.Chapters {
+		if !validID(ch) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid chapter id"})
+			return
+		}
 	}
 
 	// 保存漫画信息到数据库
@@ -399,18 +410,17 @@ func (r *Router) CreateDownload(c *gin.Context) {
 		return
 	}
 
-	if req.Format == "" {
-		req.Format = "jpg"
-	}
+	req.Format = format
 	r.db.SetDownloadFormat(dl.ID, req.Format)
-	go r.processDownload(dl.ID, req.ComicID, req.Format, req.Chapters)
+	go r.processDownload(dl.ID, req.ComicID, req.Format, req.Chapters, c.GetHeader("Authorization"))
 
 	c.JSON(http.StatusOK, dl)
 }
 
-// CancelDownload 停止下载（把任务标记为失败以便中断）
+// CancelDownload 停止下载：取消正在运行（或排队中）的下载任务并标记为失败
 func (r *Router) CancelDownload(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
+	r.cancelDownload(id)
 	if err := r.db.UpdateDownload(id, "failed", 0, 0); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
@@ -426,8 +436,8 @@ func (r *Router) DeleteDownloadAndFile(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
 	}
-	// 删除下载目录
-	if dl.FilePath != "" {
+	// 仅删除下载目录内的文件，防止异常路径误删其他数据
+	if dl.FilePath != "" && r.isInsideDownloadDir(dl.FilePath) {
 		os.RemoveAll(dl.FilePath)
 	}
 	if err := r.db.DeleteDownload(id); err != nil {
@@ -468,9 +478,9 @@ func (r *Router) ClearDownloads(c *gin.Context) {
 func (r *Router) GetIndex(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "0"))
 
-	promoteMap, err := r.client.GetIndexInfo(page)
+	promoteMap, err := r.clientFor(c).GetIndexInfo(page)
 	if err != nil {
-		result, err2 := r.client.GetLatest(page)
+		result, err2 := r.clientFor(c).GetLatest(page)
 		if err2 != nil {
 			c.JSON(http.StatusOK, gin.H{"latest": []interface{}{}})
 			return
@@ -485,7 +495,7 @@ func (r *Router) GetIndex(c *gin.Context) {
 func (r *Router) GetLatest(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "0"))
 
-	result, err := r.client.GetLatest(page)
+	result, err := r.clientFor(c).GetLatest(page)
 	if err != nil {
 		log.Errorf("Get latest failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -499,7 +509,7 @@ func (r *Router) GetRanking(c *gin.Context) {
 	rankType := c.DefaultQuery("type", "daily")
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 
-	result, err := r.client.GetRanking(rankType, page)
+	result, err := r.clientFor(c).GetRanking(rankType, page)
 	if err != nil {
 		log.Errorf("Get ranking failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get ranking"})
@@ -515,7 +525,7 @@ func (r *Router) GetComments(c *gin.Context) {
 	comicID := c.Param("id")
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 
-	comments, err := r.client.GetComments(comicID, page)
+	comments, err := r.clientFor(c).GetComments(comicID, page)
 	if err != nil {
 		log.Errorf("Get comments failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get comments"})
@@ -529,7 +539,7 @@ func (r *Router) GetSubComments(c *gin.Context) {
 	commentID := c.Param("id")
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 
-	comments, err := r.client.GetSubComments(commentID, page)
+	comments, err := r.clientFor(c).GetSubComments(commentID, page)
 	if err != nil {
 		log.Errorf("Get sub comments failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get sub comments"})
@@ -541,7 +551,7 @@ func (r *Router) GetSubComments(c *gin.Context) {
 
 func (r *Router) GetMyComments(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	comments, err := r.client.GetMyComments(page)
+	comments, err := r.clientFor(c).GetMyComments(page)
 	if err != nil {
 		log.Errorf("Get my comments failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -552,7 +562,7 @@ func (r *Router) GetMyComments(c *gin.Context) {
 
 func (r *Router) GetAllComments(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	comments, err := r.client.GetAllComments(page)
+	comments, err := r.clientFor(c).GetAllComments(page)
 	if err != nil {
 		log.Errorf("Get all comments failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -570,7 +580,7 @@ func (r *Router) PostComment(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "content required"})
 		return
 	}
-	if err := r.client.SendComment(comicID, req.Content, ""); err != nil {
+	if err := r.clientFor(c).SendComment(comicID, req.Content, ""); err != nil {
 		log.Errorf("Post comment failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
@@ -588,7 +598,7 @@ func (r *Router) ReplyComment(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid params"})
 		return
 	}
-	if err := r.client.SendComment(req.ComicID, req.Content, commentID); err != nil {
+	if err := r.clientFor(c).SendComment(req.ComicID, req.Content, commentID); err != nil {
 		log.Errorf("Reply comment failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
@@ -618,12 +628,17 @@ func (r *Router) CheckDoh(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "url required"})
 		return
 	}
-	// 简单探测 DoH 可达性
-	resp, err := http.Get(req.URL)
-	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"reachable": false, "error": err.Error()})
+	// 简单探测 DoH 可达性（仅允许公网地址，避免 SSRF）
+	if _, err := validateOutboundURL(req.URL); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid url"})
 		return
 	}
+	resp, err := outboundHTTPClient.Get(req.URL)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"reachable": false})
+		return
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()
 	c.JSON(http.StatusOK, gin.H{"reachable": true})
 }
@@ -640,7 +655,7 @@ func (r *Router) Login(c *gin.Context) {
 		return
 	}
 
-	userData, err := r.client.Login(req.Username, req.Password)
+	userData, err := r.client.WithAuth("").Login(req.Username, req.Password)
 	if err != nil {
 		log.Errorf("Login failed: %v", err)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Login failed"})
@@ -648,13 +663,13 @@ func (r *Router) Login(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"token":    userData.JWTToken,
-		"username": userData.Username,
-		"coins":    userData.Coin,
-		"level":    userData.Level,
+		"token":      userData.JWTToken,
+		"username":   userData.Username,
+		"coins":      userData.Coin,
+		"level":      userData.Level,
 		"level_name": userData.LevelName,
-		"avatar":    userData.Photo,
-		"favorites": userData.AlbumFavorites,
+		"avatar":     userData.Photo,
+		"favorites":  userData.AlbumFavorites,
 	})
 }
 
@@ -675,7 +690,7 @@ func (r *Router) Register(c *gin.Context) {
 		req.Gender = "Male"
 	}
 
-	err := r.client.Register(req.Username, req.Email, req.Password, req.PasswordConfirm, req.Gender)
+	err := r.clientFor(c).Register(req.Username, req.Email, req.Password, req.PasswordConfirm, req.Gender)
 	if err != nil {
 		log.Errorf("Register failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Register failed"})
@@ -685,11 +700,9 @@ func (r *Router) Register(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Register success"})
 }
 
-// GetUserInfo 基于当前进程共享的 auth 取远端用户资料。
-// 注意：本服务只有一个 crawler 客户端，auth 会被最近一次成功登录覆盖，
-// 多用户并存时会取到别人资料（单用户假定，与 JMComic-qt 一致）。
+// GetUserInfo 使用当前请求 Authorization 中的 token 获取远端用户资料。
 func (r *Router) GetUserInfo(c *gin.Context) {
-	info, err := r.client.GetUserInfo()
+	info, err := r.clientFor(c).GetUserInfo()
 	if err != nil {
 		log.Errorf("Get user info failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get user info"})
@@ -700,7 +713,7 @@ func (r *Router) GetUserInfo(c *gin.Context) {
 }
 
 func (r *Router) Sign(c *gin.Context) {
-	err := r.client.Sign()
+	err := r.clientFor(c).Sign()
 	if err != nil {
 		log.Errorf("Sign failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Sign failed"})
@@ -710,15 +723,14 @@ func (r *Router) Sign(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Signed"})
 }
 
-// Logout 清除客户端 token
+// Logout 登出：服务端不保存会话，token 由客户端自行丢弃
 func (r *Router) Logout(c *gin.Context) {
-	r.client.SetAuth("")
 	c.JSON(http.StatusOK, gin.H{"message": "Logged out"})
 }
 
 // GetCaptcha 获取注册验证码
 func (r *Router) GetCaptcha(c *gin.Context) {
-	img, err := r.client.GetCaptcha()
+	img, err := r.clientFor(c).GetCaptcha()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
 		return
@@ -729,7 +741,7 @@ func (r *Router) GetCaptcha(c *gin.Context) {
 // ==================== 每周必看 ====================
 
 func (r *Router) GetWeekCategories(c *gin.Context) {
-	cats, err := r.client.GetWeekCategories()
+	cats, err := r.clientFor(c).GetWeekCategories()
 	if err != nil {
 		log.Errorf("Get week categories failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -743,7 +755,7 @@ func (r *Router) GetWeekFilter(c *gin.Context) {
 	catType := c.DefaultQuery("type", "manga")
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "0"))
 
-	result, err := r.client.GetWeekFilter(id, catType, page)
+	result, err := r.clientFor(c).GetWeekFilter(id, catType, page)
 	if err != nil {
 		log.Errorf("Get week filter failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed"})
@@ -772,6 +784,10 @@ func (r *Router) ProxyImage(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "url required"})
 		return
 	}
+	if _, err := validateOutboundURL(imgURL); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid url"})
+		return
+	}
 
 	req, err := http.NewRequest("GET", imgURL, nil)
 	if err != nil {
@@ -781,7 +797,7 @@ func (r *Router) ProxyImage(c *gin.Context) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("Referer", r.config.JMComic.BaseURL)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := outboundHTTPClient.Do(req)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "fetch failed"})
 		return
@@ -795,7 +811,7 @@ func (r *Router) ProxyImage(c *gin.Context) {
 	c.Header("Content-Type", contentType)
 	c.Header("Cache-Control", "public, max-age=86400")
 	c.Status(resp.StatusCode)
-	io.Copy(c.Writer, resp.Body)
+	io.Copy(c.Writer, io.LimitReader(resp.Body, 64<<20))
 }
 
 // processDownload moved to download_handler.go (uses Python jmcomic library)

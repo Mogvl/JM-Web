@@ -4,15 +4,20 @@ JMComic 图片下载脚本
 使用官方 jmcomic 库处理图片重组和格式转换
 支持全部章节 / 指定章节下载
 """
-import sys, os, json, logging
+import sys, os, json, logging, contextlib
 
 # 禁止 jmcomic 库的日志输出
 logging.disable(logging.CRITICAL)
 os.environ['JM_LOG_LEVEL'] = 'ERROR'
 
+ALLOWED_FORMATS = ('jpg', 'jpeg', 'png', 'webp')
+
 
 def download(jm_id, output_dir, image_format='jpg', chapter_ids=None):
     """使用 jmcomic 库下载并正确处理图片"""
+    if image_format not in ALLOWED_FORMATS:
+        raise ValueError('unsupported format: ' + str(image_format))
+
     from jmcomic import JmOption
     from jmcomic import new_downloader
 
@@ -60,7 +65,7 @@ def download(jm_id, output_dir, image_format='jpg', chapter_ids=None):
             for f in files:
                 if f.endswith('.webp'):
                     webp_path = os.path.join(root, f)
-                    new_name = f.replace('.webp', f'.{image_format}')
+                    new_name = f[:-len('.webp')] + f'.{image_format}'
                     new_path = os.path.join(root, new_name)
                     try:
                         img = Image.open(webp_path)
@@ -91,13 +96,15 @@ if __name__ == '__main__':
     image_format = sys.argv[3] if len(sys.argv) > 3 else 'jpg'
     chapter_ids = sys.argv[4:] if len(sys.argv) > 4 else None
 
-    # 重定向 stderr，只输出 JSON 到 stdout
-    old_stderr = sys.stderr
-
+    # 下载期间屏蔽 jmcomic 的 stdout/stderr 输出，保证 stdout 只包含最终 JSON
+    real_stdout = sys.stdout
     try:
-        count = download(jm_id, output_dir, image_format, chapter_ids)
-        sys.stdout.write(json.dumps({'success': True, 'count': count, 'dir': output_dir}))
+        with open(os.devnull, 'w') as devnull:
+            with contextlib.redirect_stdout(devnull), contextlib.redirect_stderr(devnull):
+                count = download(jm_id, output_dir, image_format, chapter_ids)
+        real_stdout.write(json.dumps({'success': True, 'count': count, 'dir': output_dir}))
+        real_stdout.flush()
     except Exception as e:
-        sys.stderr = old_stderr
-        sys.stdout.write(json.dumps({'success': False, 'error': str(e)}))
+        real_stdout.write(json.dumps({'success': False, 'error': str(e)}))
+        real_stdout.flush()
         sys.exit(1)

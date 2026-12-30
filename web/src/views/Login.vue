@@ -16,8 +16,7 @@
               <el-input v-model="loginForm.password" type="password" placeholder="密码" prefix-icon="Lock" show-password @keyup.enter="handleLogin" />
             </el-form-item>
             <div class="auth-options">
-              <el-checkbox v-model="autoLogin">自动登录</el-checkbox>
-              <el-checkbox v-model="savePassword">记住密码</el-checkbox>
+              <el-checkbox v-model="rememberUser">记住用户名</el-checkbox>
             </div>
             <el-form-item>
               <el-button type="primary" size="large" style="width:100%" @click="handleLogin" :loading="loading" round>登录</el-button>
@@ -62,8 +61,7 @@ const activeTab = ref('login')
 const loading = ref(false)
 const loginRef = ref(null)
 const registerRef = ref(null)
-const autoLogin = ref(false)
-const savePassword = ref(true)
+const rememberUser = ref(true)
 const loginForm = ref({ username: '', password: '' })
 const registerForm = ref({ username: '', email: '', password: '', password_confirm: '', gender: 'Male' })
 
@@ -80,9 +78,9 @@ const registerRules = {
 
 onMounted(() => {
   const u = localStorage.getItem('saved_username')
-  const p = localStorage.getItem('saved_password')
   if (u) loginForm.value.username = u
-  if (p) loginForm.value.password = p
+  // 清理旧版本可能残留的明文密码
+  localStorage.removeItem('saved_password')
 })
 
 const handleLogin = async () => {
@@ -97,8 +95,10 @@ const handleLogin = async () => {
     localStorage.setItem('level_name', data.level_name || '')
     localStorage.setItem('avatar', data.avatar || '')
     localStorage.setItem('favorites', String(data.favorites || 0))
-    if (savePassword.value) { localStorage.setItem('saved_username', loginForm.value.username); localStorage.setItem('saved_password', loginForm.value.password) }
-    else { localStorage.removeItem('saved_username'); localStorage.removeItem('saved_password') }
+    // 只记住用户名，不在浏览器中保存密码
+    if (rememberUser.value) localStorage.setItem('saved_username', loginForm.value.username)
+    else localStorage.removeItem('saved_username')
+    localStorage.removeItem('saved_password')
     ElMessage.success('登录成功')
     window.location.href = '/'
   } catch (e) {

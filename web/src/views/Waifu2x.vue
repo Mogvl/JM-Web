@@ -80,13 +80,14 @@ const handleFileChange = (file) => {
 }
 
 const handleProcess = async () => {
+  if (!originalImage.value) { ElMessage.warning('请先选择图片'); return }
   processing.value = true
-  // 模拟处理
+  // 后端 Waifu2x 增强服务尚未接入，仅展示原图预览
   setTimeout(() => {
     enhancedImage.value = originalImage.value
     processing.value = false
-    ElMessage.success('处理完成')
-  }, 2000)
+    ElMessage.warning('Waifu2x 增强后端尚未接入，当前仅显示原图预览')
+  }, 600)
 }
 </script>
 
